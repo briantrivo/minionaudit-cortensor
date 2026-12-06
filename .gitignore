@@ -3,4 +3,7 @@ __pycache__/
 demo/audio/
 demo/frames/
 .pytest_cache/
+.venv/
 .env
+runs/quarantined_should_not_exist.json
+

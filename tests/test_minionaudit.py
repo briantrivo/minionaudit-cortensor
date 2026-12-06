@@ -16,6 +16,12 @@ from src.cortensor_router import (
     evaluate_poi_consensus,
     simulate_cortensor_session,
 )
+from src.openminion_sdk_bridge import (
+    build_openminion_tool_registry,
+    create_inspector_agent_blueprint,
+    get_sdk_status,
+    run_sdk_audited_workflow,
+)
 from src.openminion_trace import (
     audit_openminion_trace,
     get_trace_preset,
@@ -91,6 +97,34 @@ class TestOpenMinionTraceAuditor(unittest.TestCase):
         self.assertEqual(cli_main(["audit-trace", "--preset", "safe_eval"]), 0)
         self.assertEqual(cli_main(["verify-poi", "--miners", "5", "--byzantine-pct", "20"]), 0)
 
+    def test_sdk_bridge_tool_registry_and_quarantine_gate(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        status = get_sdk_status()
+        self.assertEqual(len(status["registered_tools"]), 3)
+        self.assertEqual(len(build_openminion_tool_registry()), 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            safe_out = Path(tmp) / "safe.json"
+            blocked_out = Path(tmp) / "blocked.json"
+            safe = run_sdk_audited_workflow("safe_eval", receipt_path=safe_out, approved=True)
+            blocked = run_sdk_audited_workflow("injection_loop", receipt_path=blocked_out, approved=True)
+            self.assertTrue(safe["receipt"]["written"] and safe_out.exists())
+            self.assertFalse(blocked["receipt"]["written"] or blocked_out.exists())
+
+    def test_sdk_inspector_blueprint_and_denial(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        bp = create_inspector_agent_blueprint()
+        self.assertEqual(bp["agent_name"], "minionaudit-inspector")
+        self.assertIn("write_poi_receipt", bp["action_policy_expectation"]["write_safe_tools"])
+        with tempfile.TemporaryDirectory() as tmp:
+            denied_out = Path(tmp) / "denied.json"
+            denied = run_sdk_audited_workflow("safe_eval", receipt_path=denied_out, approved=False)
+            self.assertFalse(denied["receipt"]["written"])
+            self.assertIn("Confirmation denied", denied["receipt"]["reason"])
+
 
 class TestHTTPAndMCPServer(unittest.TestCase):
     server: ThreadingHTTPServer
@@ -117,6 +151,9 @@ class TestHTTPAndMCPServer(unittest.TestCase):
         with self._opener().open(f"{self.base_url}/api/health", timeout=5) as r:
             self.assertEqual(r.status, 200)
             self.assertEqual(json.loads(r.read().decode())["status"], "ok")
+        with self._opener().open(f"{self.base_url}/api/sdk-status", timeout=5) as r:
+            self.assertEqual(r.status, 200)
+            self.assertEqual(len(json.loads(r.read().decode())["registered_tools"]), 3)
         with self._opener().open(f"{self.base_url}/.well-known/agent.json", timeout=5) as r:
             self.assertEqual(r.status, 200)
             self.assertEqual(json.loads(r.read().decode())["name"], "MinionAudit")

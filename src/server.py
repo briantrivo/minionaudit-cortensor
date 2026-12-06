@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from src.cortensor_router import simulate_cortensor_session
+from src.openminion_sdk_bridge import get_sdk_status
 from src.openminion_trace import (
     TRACE_PRESETS,
     audit_openminion_trace,
@@ -63,6 +64,10 @@ class MinionAuditHandler(BaseHTTPRequestHandler):
 
         if path == "/api/presets":
             self._send_json(200, {"presets": list(TRACE_PRESETS.keys())})
+            return
+
+        if path == "/api/sdk-status":
+            self._send_json(200, get_sdk_status())
             return
 
         if path == "/api/audit-trace":
